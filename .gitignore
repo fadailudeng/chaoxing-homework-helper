@@ -1,56 +1,37 @@
-# ── 绝对不要上传（敏感 / 本机 / 可再生）────────────────────────
-# 登录态：cookie 在里面，泄露 = 别人能用你的号
-data/browser_profile/
-data/login_state.json
-
-# 你自己的作业数据（课程名、老师、作业标题、作答页 URL）
-data/homework.json
-data/tasks.json
-data/题目/
-data/courses_cache.json
-data/selection.json
-data/scan_log.txt
-data/app.log
-# 程序自动生成的静态看板快照 —— 内容和上面那些数据一样敏感
-# （真实课程名、任课老师姓名、作业标题、带 enc 令牌的作答页链接），别提交
-web/作业看板.html
-
-# 界面窗口的浏览器缓存（Edge 往里面塞自己的组件，几百 MB）
-data/ui_profile/
-
-# 单实例锁
-data/app.lock
-
-# 排查用的原始响应（含作答页 HTML、课程名、workId 等）
-debug/raw_html/
-debug/course_list_raw.json
-debug/homework_backup_*.json
-debug/*.png
-debug/*.html
-debug/preview_profile/
-
-# 一次性验证脚本（名字带 _ 的临时产物）
-_*.py
-_*.json
-_*.png
-_*.txt
-
-# Python 解释器的绝对路径（find_python.bat 自动写入，是本机专属的）
+# 个人账号、作业、日志和调试页面
+/data/
+/debug/
+/web/作业看板.html
 .pyfound
+.env
+.env.*
+*.pem
+*.key
 
-# 本机一次性的推送脚本（里面写着本机 git 路径和可用 IP，别人用不上）
-PushToGitHub.bat
-step1b-login-web.bat
-推送到GitHub.bat
-
-# ── Python ──────────────────────────────────────────
+# 构建产物
+*.exe
+/dist/
+/build/
+*.spec
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
 venv/
+.pytest_cache/
+.ruff_cache/
 
-# ── 编辑器 / 系统 ────────────────────────────────────
+# 本机脚本和临时文件
+/PushToGitHub.bat
+/step1b-login-web.bat
+/推送到GitHub.bat
+_*.py
+_*.json
+_*.png
+_*.txt
+!__init__.py
+!__main__.py
+
 .vscode/
 .idea/
 Thumbs.db

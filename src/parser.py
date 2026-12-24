@@ -1,16 +1,4 @@
-"""学习通「作业列表」HTML 解析。
-
-纯函数、不联网、无副作用 —— 方便配套单测（见 tests/test_parser.py）。
-
-页面结构依据公开的接口逆向结论：
-  mooc1.chaoxing.com/mooc-ans/mooc2/work/list 返回 HTML
-  作业条目为 <li data="详情页URL">，内含 .overHidden2(标题) / .status(状态) / .time(剩余时间)
-
-已知的坑（按实测记录）：
-  1. 状态文本繁简混排（「待互評」/「待互评」），必须正则模糊匹配；
-  2. 作业一旦过期，整个 .time 元素会被删掉（不是改 class），此时状态仍写着「未交」；
-  3. 已完成的作业本来就没有 .time，所以不能一看到没有 .time 就判过期，要结合状态。
-"""
+"""解析学习通作业列表的状态、剩余时间和分页信息。"""
 from __future__ import annotations
 
 import re
@@ -18,12 +6,11 @@ from typing import Any
 
 from bs4 import BeautifulSoup
 
-# ── 状态归类 ─────────────────────────────────────────────
-TODO = "todo"        # 未交
-PEER = "peer"        # 待互评
-GRADING = "grading"  # 待批阅
-DONE = "done"        # 已完成
-UNKNOWN = "unknown"  # 认不出来
+TODO = "todo"
+PEER = "peer"
+GRADING = "grading"
+DONE = "done"
+UNKNOWN = "unknown"
 
 STATE_TEXT = {
     TODO: "未交",
@@ -32,9 +19,8 @@ STATE_TEXT = {
     DONE: "已完成",
     UNKNOWN: "未知",
 }
-# 需要用户动手的状态（看板统计「还欠多少」用这个）
 PENDING_STATES = (TODO, PEER)
-# 顺序要紧：先认「已X」的完成态，否则「待互评」会被后面规则抢走
+# 先匹配明确的完成状态。
 _STATUS_RULES = (
     (DONE, re.compile(r"已完成|已批改|已批閱|已批阅|已互評|已互评|已提交|已交卷")),
     (PEER, re.compile(r"待互評|待互评")),
@@ -42,13 +28,12 @@ _STATUS_RULES = (
     (TODO, re.compile(r"未交|未提交|未完成")),
 )
 
-# 剩余时间：「剩余90小时37分钟」「剩余1天2小时」「剩余59分钟」「剩余3天」
 _REMAIN_RE = re.compile(r"剩余\s*(?:(\d+)\s*天)?\s*(?:(\d+)\s*小时)?\s*(?:(\d+)\s*分钟)?\s*(?:(\d+)\s*秒)?")
 _CLOSED_RE = re.compile(r"已结束|已截止|已过期|已停止")
 
 
 def classify_status(text: str | None) -> str:
-    """把页面上的状态文本归到 5 个类别之一。"""
+    """将不同版本的状态文案归入同一分类。"""
     t = (text or "").strip()
     if not t:
         return UNKNOWN
@@ -59,7 +44,7 @@ def classify_status(text: str | None) -> str:
 
 
 def parse_remain_hours(text: str | None) -> float | None:
-    """「剩余90小时37分钟」→ 90.62（小时），解析不出来返回 None。"""
+    """将倒计时换算为小时，缺少时间时返回 None。"""
     t = (text or "").strip()
     if not t:
         return None
@@ -72,7 +57,8 @@ def parse_remain_hours(text: str | None) -> float | None:
     hours = int(m.group(2) or 0)
     mins = int(m.group(3) or 0)
     secs = int(m.group(4) or 0)
-    return round(days * 24 + hours + mins / 60 + secs / 3600, 2)
+    hours_left = days * 24 + hours + mins / 60 + secs / 3600
+    return round(hours_left, 6 if secs else 2)
 
 
 def _query_param(url: str, key: str) -> str | None:
@@ -80,7 +66,6 @@ def _query_param(url: str, key: str) -> str | None:
     return m.group(1) if m else None
 
 
-# 平台风控页的特征（要求输图片验证码）
 _VERIFY_SIGNS = (
     "请输入图片中的验证码",
     "processVerifyPng",
@@ -90,17 +75,13 @@ _VERIFY_SIGNS = (
 
 
 def looks_like_verify_page(html: str) -> bool:
-    """是不是被平台风控拦下了（要求输图片验证码）。
-
-    这个信号必须**立刻中断整个扫描**，绝不能继续往下撞 ——
-    2026-09-23 就是因为没停，把一次可恢复的验证码撞成了 67 门课全军覆没。
-    """
+    """识别需要手动验证的页面。"""
     head = (html or "")[:20000]
     return any(sign in head for sign in _VERIFY_SIGNS)
 
 
 def looks_like_login_page(html: str) -> bool:
-    """登录失效时接口会返回登录页 / 空的壳，要能识别出来而不是静默当成「没有作业」。"""
+    """识别会话过期后返回的登录页。"""
     if not html or len(html) < 200:
         return True
     head = html[:8000]
@@ -112,7 +93,7 @@ def looks_like_login_page(html: str) -> bool:
 
 
 def parse_total_pages(html: str) -> int:
-    """从 #page 里取最大页码，取不到就当 1 页。"""
+    """从分页栏读取末页页码，缺少分页栏时返回 1。"""
     soup = BeautifulSoup(html or "", "lxml")
     page = soup.select_one("#page")
     if page is None:
@@ -130,7 +111,7 @@ def parse_total_pages(html: str) -> int:
 
 def _parse_item(li: Any) -> dict[str, Any] | None:
     title_el = li.select_one(".overHidden2") or li.select_one(".right-content p")
-    if title_el is None:  # 没有标题的条目不是作业卡片，跳过
+    if title_el is None:
         return None
 
     title = (title_el.get("title") or title_el.get_text(strip=True) or "").strip()
@@ -142,15 +123,18 @@ def _parse_item(li: Any) -> dict[str, Any] | None:
     time_el = li.select_one(".time")
     remain_text = ""
     if time_el is not None:
-        # 去掉图标等噪音，只留文字
         remain_text = time_el.get_text(" ", strip=True)
 
-    # 过期判定：有 .time 但 class 里没有 notOver → 已过期；
-    # 没 .time 时，只有「还需动手」的状态才算过期（已完成作业本来就没 .time）
-    if time_el is None:
-        is_expired = state in PENDING_STATES
+    # 不限时的作业也可能没有 .time。只有明确的截止标记或倒计时归零才判过期。
+    remaining = parse_remain_hours(remain_text)
+    if _CLOSED_RE.search(remain_text + status_raw):
+        is_expired, end_unknown = True, False
+    elif time_el is None:
+        is_expired = False
+        end_unknown = True
     else:
-        is_expired = "notOver" not in " ".join(time_el.get("class") or [])
+        is_expired = "notOver" not in (time_el.get("class") or []) and remaining == 0
+        end_unknown = remaining is None
 
     tag_classes: set[str] = set()
     for tag in li.select(".tag"):
@@ -171,8 +155,9 @@ def _parse_item(li: Any) -> dict[str, Any] | None:
         "state_text": STATE_TEXT[state],
         "is_peer": is_peer,
         "is_expired": bool(is_expired),
+        "end_unknown": bool(end_unknown),
         "remain_text": remain_text,
-        "remain_hours": parse_remain_hours(remain_text),
+        "remain_hours": remaining,
         "url": url,
         "work_id": _query_param(url, "workId"),
         "answer_id": _query_param(url, "answerId"),
@@ -180,7 +165,7 @@ def _parse_item(li: Any) -> dict[str, Any] | None:
 
 
 def parse_homework_list(html: str) -> list[dict[str, Any]]:
-    """解析一页作业列表 → 作业条目列表（不含课程信息，由上层拼装）。"""
+    """读取单页作业，不附加课程信息。"""
     soup = BeautifulSoup(html or "", "lxml")
     items: list[dict[str, Any]] = []
     for li in soup.find_all("li"):
@@ -193,10 +178,11 @@ def parse_homework_list(html: str) -> list[dict[str, Any]]:
 
 
 def summarize(items: list[dict[str, Any]]) -> dict[str, int]:
-    """统计各状态数量 + 待办数。"""
+    """按状态汇总作业数量。"""
     stats = {state: 0 for state in STATE_TEXT}
     for it in items:
         stats[it["state"]] = stats.get(it["state"], 0) + 1
-    stats["pending"] = stats[TODO] + stats[PEER]
+    stats["pending"] = sum(1 for it in items
+                           if it["state"] in PENDING_STATES and not it.get("is_expired"))
     stats["total"] = len(items)
     return stats

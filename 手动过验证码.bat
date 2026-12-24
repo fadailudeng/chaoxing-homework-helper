@@ -1,9 +1,10 @@
 @echo off
-rem Solve the image captcha by hand when Chaoxing blocks you.
-rem The GUI has a button for this now; this is the command line equivalent.
+setlocal
+chcp 65001 >nul
 cd /d "%~dp0"
 call "find_python.bat"
 if errorlevel 1 exit /b 1
-"%XXT_PYTHON%" "src\main.py" unblock %*
-echo.
-pause
+"%XXT_PYTHON%" -X utf8 "src\main.py" unblock %*
+set "rc=%errorlevel%"
+if not "%rc%"=="0" pause
+exit /b %rc%

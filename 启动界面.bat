@@ -1,10 +1,13 @@
 @echo off
-rem Open the GUI. The desktop shortcut uses pythonw (no console window);
-rem this .bat keeps the console so you can read any error.
-rem Chinese notes live in README.md -- keep this file pure ASCII.
+setlocal
+chcp 65001 >nul
 cd /d "%~dp0"
+for %%f in ("学习通作业助手.exe" "XXT-Homework-Helper.exe") do (
+  if exist "%%~f" (
+    start "" ".\%%~f" %*
+    exit /b 0
+  )
+)
 call "find_python.bat"
 if errorlevel 1 exit /b 1
-"%XXT_PYTHON%" "src\app.py" %*
-echo.
-pause
+start "" "%XXT_PYTHONW%" "src\app.py" %*

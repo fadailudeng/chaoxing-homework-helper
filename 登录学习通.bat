@@ -1,8 +1,10 @@
 @echo off
-rem Log in to Chaoxing once (first run, or when the session expires).
+setlocal
+chcp 65001 >nul
 cd /d "%~dp0"
 call "find_python.bat"
 if errorlevel 1 exit /b 1
-"%XXT_PYTHON%" "src\main.py" login %*
-echo.
-pause
+"%XXT_PYTHON%" -X utf8 "src\main.py" login %*
+set "rc=%errorlevel%"
+if not "%rc%"=="0" pause
+exit /b %rc%

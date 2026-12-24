@@ -1,13 +1,4 @@
-"""检查 web/*.html 里内联 JS 的语法（node --check）。
-
-为什么单独做一个：
-    这几个页面是纯原生 JS 写在 HTML 里的，Python 单测覆盖不到。
-    语法错了整页白屏，而且只有打开界面才会发现 —— 这个检查几秒钟就能兜住。
-    已经在开发中靠它抓到过：函数定义顺序错（在定义之前调用）、模板字符串引号错配等。
-
-跑法：python tests/check_js.py
-（找不到 node 就跳过，不算失败 —— 它只是便捷检查，不是硬依赖）
-"""
+"""使用 Node.js 检查脚本文件和页面中的内联脚本。"""
 from __future__ import annotations
 
 import re
@@ -26,7 +17,7 @@ def find_node() -> str | None:
     found = shutil.which("node")
     if found:
         return found
-    for guess in (r"D:\node.js\node.exe", r"C:\Program Files\nodejs\node.exe"):
+    for guess in (r"C:\Program Files\nodejs\node.exe",):
         if Path(guess).exists():
             return guess
     return None
@@ -35,15 +26,22 @@ def find_node() -> str | None:
 def main() -> int:
     node = find_node()
     if not node:
-        print("[SKIP] 找不到 node，跳过 JS 语法检查（不影响其它测试）")
+        print("[SKIP] 未安装 Node.js，已跳过脚本语法检查。")
         return 0
     print("node:", node, flush=True)
 
-    # 临时文件放系统临时目录，别往项目目录里拉屎
-    tmp = Path(tempfile.gettempdir()) / "_xxt_js_check.js"
+    with tempfile.NamedTemporaryFile(prefix="_xxt_check_", suffix=".js", delete=False) as f:
+        tmp = Path(f.name)
     ok = True
     checked = 0
     try:
+        for js in sorted(WEB.glob("*.js")):
+            r = subprocess.run([node, "--check", str(js)], capture_output=True, text=True)
+            ok = ok and r.returncode == 0
+            checked += 1
+            print(f"[{'PASS' if r.returncode == 0 else 'FAIL'}] {js.name}")
+            if r.returncode:
+                print(r.stderr[:800])
         for html in sorted(WEB.glob("*.html")):
             text = html.read_text(encoding="utf-8", errors="replace")
             for i, block in enumerate(re.findall(r"<script>(.*?)</script>", text, re.S), 1):
@@ -60,7 +58,7 @@ def main() -> int:
         tmp.unlink(missing_ok=True)
 
     print()
-    print(f"检查了 {checked} 段内联 JS —— " + ("全部通过" if ok else "存在语法错误"))
+    print(f"已检查 {checked} 个脚本，" + ("全部通过" if ok else "存在语法错误"))
     return 0 if ok else 1
 
 

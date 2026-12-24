@@ -1,8 +1,4 @@
-"""parser.py 单测：用构造样本覆盖真实页面里出现过的全部坑。
-
-跑法：python tests/test_parser.py
-（不联网、不需要学习通账号，可随时回归）
-"""
+"""用本地样例检查作业状态、倒计时和分页解析。"""
 from __future__ import annotations
 
 import sys
@@ -14,7 +10,6 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 import parser as P  # noqa: E402
 
-# ── 样本：一条「未交且有剩余时间」的作业 ─────────────────
 ITEM_TODO = """
 <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?courseId=111&classId=222&cpi=333&workId=4444&answerId=5555&enc=abc123">
   <div class="tag icon-zy"></div>
@@ -29,8 +24,8 @@ ITEM_TODO = """
 </li>
 """
 
-# 已过期：.time 被整个删掉，状态仍是「未交」
-ITEM_EXPIRED = """
+# 不限时的作业也可能缺少 .time。
+ITEM_UNDATED = """
 <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?workId=6666">
   <div class="tag icon-zy"></div>
   <div class="right-content">
@@ -41,7 +36,7 @@ ITEM_EXPIRED = """
 </li>
 """
 
-# .time 还在但 class 丢了 notOver → 也是过期
+# 保留时间元素但已移除 notOver 的页面。
 ITEM_TIME_NO_NOTOVER = """
 <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?workId=7777">
   <div class="tag icon-zy"></div>
@@ -96,7 +91,6 @@ ITEM_PEER_DONE = """
 </li>
 """
 
-# 状态文本对不上任何规则
 ITEM_WEIRD = """
 <li data="https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?workId=1212">
   <div class="right-content">
@@ -137,11 +131,22 @@ class TestStatus(unittest.TestCase):
         self.assertEqual(it["work_id"], "4444")
         self.assertEqual(it["answer_id"], "5555")
 
-    def test_expired_when_time_removed(self):
-        it = P.parse_homework_list(wrap(ITEM_EXPIRED))[0]
+    def test_missing_time_is_unknown(self):
+        it = P.parse_homework_list(wrap(ITEM_UNDATED))[0]
         self.assertEqual(it["state"], P.TODO)
-        self.assertTrue(it["is_expired"], "无 .time 的未交作业应判为已过期")
+        self.assertFalse(it["is_expired"])
+        self.assertTrue(it["end_unknown"])
         self.assertIsNone(it["remain_hours"])
+
+    def test_expiry_must_have_evidence(self):
+        items = P.parse_homework_list(wrap(
+            ITEM_UNDATED.replace("未交", "未交 已截止"),
+            ITEM_TODO.replace("time notOver", "time"),
+            ITEM_TIME_NO_NOTOVER,
+        ))
+        self.assertEqual([it["is_expired"] for it in items], [True, False, True])
+        self.assertEqual(P.summarize(items)["pending"], 1)
+        self.assertGreater(P.parse_remain_hours("剩余3秒"), 0)
 
     def test_expired_when_notover_class_missing(self):
         it = P.parse_homework_list(wrap(ITEM_TIME_NO_NOTOVER))[0]
@@ -214,7 +219,7 @@ class TestRobustness(unittest.TestCase):
         self.assertTrue(P.parse_homework_list(html)[0]["url"].startswith("https://"))
 
     def test_mixed_page(self):
-        html = wrap(ITEM_TODO, ITEM_EXPIRED, ITEM_PEER, ITEM_GRADING, ITEM_DONE, ITEM_PEER_DONE, ITEM_WEIRD)
+        html = wrap(ITEM_TODO, ITEM_UNDATED, ITEM_PEER, ITEM_GRADING, ITEM_DONE, ITEM_PEER_DONE, ITEM_WEIRD)
         items = P.parse_homework_list(html)
         self.assertEqual(len(items), 7)
         stats = P.summarize(items)
@@ -262,14 +267,9 @@ class TestLoginDetection(unittest.TestCase):
 
 
 class TestVerifyPageDetection(unittest.TestCase):
-    """风控页识别。
-
-    这条必须准：认不出来就会一直往下撞请求，
-    把一次可恢复的图片验证码撞成整轮扫描全废（2026-09-23 的真实教训）。
-    """
+    """识别学习通返回的验证页面。"""
 
     def test_real_verify_page(self) -> None:
-        # 结构抄自学习通真实返回（debug/raw_html/middle_*.html）
         html = (
             "<!doctype html><html><head><title>提示页面</title>"
             "<style>.yzmTips{margin:20px}</style></head><body>"

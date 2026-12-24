@@ -1,8 +1,10 @@
 @echo off
-rem Only check whether the saved login session is still valid.
+setlocal
+chcp 65001 >nul
 cd /d "%~dp0"
 call "find_python.bat"
 if errorlevel 1 exit /b 1
-"%XXT_PYTHON%" "src\main.py" check %*
-echo.
+"%XXT_PYTHON%" -X utf8 "src\main.py" check %*
+set "rc=%errorlevel%"
 pause
+exit /b %rc%

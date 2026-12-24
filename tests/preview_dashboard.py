@@ -1,100 +1,84 @@
-"""看板渲染预览：用假数据生成 HTML 并截图，用来肉眼检查界面。
-
-不联网、不需要账号。
-跑法：python tests/preview_dashboard.py
-产物：debug/preview.html、debug/preview.png
-"""
+"""在离线状态检查示例页和导出的单文件看板。"""
 from __future__ import annotations
 
+import json
 import sys
+from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-sys.stdout.reconfigure(encoding="utf-8")
+from playwright.sync_api import sync_playwright
 
-import browser  # noqa: E402
-import config  # noqa: E402
-import report  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 
-
-def _hw(title, state, *, remain=None, remain_hours=None, expired=False, peer=False, wid="1"):
-    return {
-        "title": title,
-        "status_raw": state,
-        "state": state,
-        "state_text": {"todo": "未交", "peer": "待互评", "grading": "待批阅",
-                       "done": "已完成", "unknown": "未知"}[state],
-        "is_peer": peer,
-        "is_expired": expired,
-        "remain_text": remain or "",
-        "remain_hours": remain_hours,
-        "url": "https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?workId=" + wid,
-        "work_id": wid,
-        "answer_id": None,
-    }
+import config
+import parser
+import report
 
 
-SAMPLE = {
-    "scanned_at": "2026-09-23 14:52:10",
-    "summary": {
-        "todo": 3, "peer": 1, "grading": 2, "done": 5, "unknown": 0,
-        "pending": 4, "total": 11, "courses_total": 14, "courses_scanned": 4, "courses_skipped": 10,
-    },
-    "courses": [
-        {
-            "name": "高等数学 A(2)", "teacher": "张伟", "course_id": "1", "error": None,
-            "homeworks": [
-                _hw("第八章 多元函数微分学 作业", "todo", remain="剩余5小时20分钟", remain_hours=5.33, wid="101"),
-                _hw("第九章 重积分 作业", "todo", remain="剩余2天3小时", remain_hours=51.0, wid="102"),
-                _hw("期中测试（补交）", "todo", expired=True, wid="103"),
-                _hw("第七章 定积分应用", "done", wid="104"),
-            ],
-        },
-        {
-            "name": "大学英语（三）", "teacher": "李娜", "course_id": "2", "error": None,
-            "homeworks": [
-                _hw("Unit 5 写作任务", "todo", remain="剩余20小时", remain_hours=20.0, wid="201"),
-                _hw("Unit 4 课后练习", "done", wid="202"),
-                _hw("小组互评：Presentation", "peer", remain="剩余30小时", remain_hours=30.0, peer=True, wid="203"),
-            ],
-        },
-        {
-            "name": "数据结构与算法", "teacher": "王强", "course_id": "3", "error": None,
-            "homeworks": [
-                _hw("实验三 二叉树的遍历", "grading", wid="301"),
-                _hw("实验二 链表实现", "grading", wid="302"),
-                _hw("实验一 顺序表", "done", wid="303"),
-            ],
-        },
-        {
-            "name": "马克思主义基本原理", "teacher": "陈静", "course_id": "4",
-            "error": "没拿到 enc 令牌",
-            "homeworks": [],
-        },
-    ],
-}
+def preview_data():
+    """从示例页取测试用的课程，作业编号仅在本地测试中使用。"""
+    html = (config.WEB_DIR / report.TEMPLATE).read_text("utf-8")
+    raw = html.split(report.DATA_START, 1)[1].split(report.DATA_END, 1)[0]
+    data = json.loads(raw)
+    assert data.pop("demo")
+    data["scanned_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for cid, course in enumerate(data["courses"], 1):
+        course.update(course_id=str(cid), class_id=str(100+cid), cpi=f"test{cid}")
+        for i, item in enumerate(course["homeworks"], 1):
+            wid = str(cid*100+i)
+            item.update(work_id=wid, url=f"{config.WORK_TASK_URL}?workId={wid}",
+                        state_text=parser.STATE_TEXT[item["state"]])
+            item.setdefault("is_expired", False)
+        course["stats"] = parser.summarize(course["homeworks"])
+    data["summary"] = parser.summarize([h for c in data["courses"] for h in c["homeworks"]])
+    data["summary"].update(courses_total=len(data["courses"]), courses_scanned=len(data["courses"]))
+    return data
 
 
-def main() -> int:
-    config.ensure_dirs()
-    out = config.DEBUG_DIR / "preview.html"
-    report.render(SAMPLE, out)
-    print(f"HTML 已生成：{out}", flush=True)
-
-    shot = config.DEBUG_DIR / "preview.png"
-    # 用独立的 profile：绝不能占用正式登录态目录，否则会和扫描抢锁
-    with browser.open_context(headless=True, profile_dir=browser.preview_profile()) as ctx:
-        page = browser.first_page(ctx)
-        page.set_viewport_size({"width": 1120, "height": 1500})
-        page.goto(out.as_uri())
-        page.wait_for_timeout(500)
-        # 展开全部课程后截图，保证所有行都可见
-        page.evaluate("document.querySelectorAll('.course').forEach(function(e){e.classList.add('open')})")
-        page.wait_for_timeout(200)
-        page.screenshot(path=str(shot), full_page=True)
-    print(f"截图已生成：{shot}", flush=True)
-    return 0
+def main():
+    with TemporaryDirectory(prefix="_xxt_offline_") as tmp, sync_playwright() as pw:
+        output = ROOT / "debug"
+        output.mkdir(exist_ok=True)
+        data = preview_data()
+        data["courses"][0]["homeworks"][0]["title"] += " </script><b>文本</b>"
+        board = report.render(data, Path(tmp) / "离线作业.html")
+        edge = pw.chromium.launch(channel="msedge", headless=True)
+        page = edge.new_page(viewport={"width": 1080, "height": 800}, offline=True)
+        page.set_default_timeout(4500)
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+        page.on("request", lambda req: errors.append(req.url) if req.url.startswith("http") else None)
+        try:
+            for file in (config.WEB_DIR / report.TEMPLATE, board):
+                page.goto(file.as_uri())
+                page.locator(".item").first.wait_for()
+                assert page.locator(".item").count() == 5
+                if file == board:
+                    assert "</script>" in page.locator(".item .title").first.inner_text()
+                    assert page.locator(".item [data-work]").count() == 0
+                    assert page.locator(".item a[href]").count() == 10
+                else:
+                    assert page.locator(".item a[href]").count() == 0
+                    page.screenshot(path=output / "preview.png", full_page=True)
+                page.click('[data-filter="urgent"]')
+                assert page.locator(".item").count() == 2
+                page.fill("#query", "英语 写作")
+                assert page.locator(".item").count() == 1
+                page.fill("#query", "英语 课后")
+                assert "其他分类里有 1 份" in page.locator("#list").inner_text()
+                page.click("#clearFilter")
+                assert "Unit 4" in page.locator(".title").inner_text()
+                page.click("#group")
+                assert page.locator(".group-head").count() == 1
+                assert not errors, errors
+            print("PASS 离线预览和单文件看板均可搜索、筛选和分组，未发出网络请求。")
+        finally:
+            edge.close()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.stdout.reconfigure(encoding="utf-8")
+    main()
