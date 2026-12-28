@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 import config
 import scanner
@@ -30,16 +30,17 @@ def _pause(bounds: tuple[float, float]) -> None:
 
 
 def is_homework_url(url: str) -> bool:
-    if not isinstance(url, str) or any(c in url for c in "\\\r\n\t"):
+    """学习通通过 task 进入作业，再跳转到同一站点的 dowork 作答页。"""
+    if not isinstance(url, str) or url != url.strip() or any(c in url for c in "\\\r\n\t"):
         return False
     try:
-        parsed = urlparse(url)
+        parsed = urlsplit(url)
     except ValueError:
         return False
-    expected = urlparse(config.WORK_TASK_URL)
-    return (parsed.scheme, parsed.netloc.lower(), parsed.path, parsed.params) == (
-        expected.scheme, expected.netloc, expected.path, "",
-    )
+    expected = urlsplit(config.WORK_TASK_URL)
+    answer_path = expected.path.removesuffix("/task") + "/dowork"
+    return (parsed.scheme == expected.scheme and parsed.netloc.lower() == expected.netloc
+            and parsed.path in (expected.path, answer_path))
 
 
 def task_key(item: dict) -> tuple[str, str]:
@@ -284,7 +285,7 @@ def strip_work_links(text: str) -> str:
     """保留普通参考资料链接，去掉作业地址和含会话参数的学习通网址。"""
     def redact(match):
         url = match[0]
-        if "/work/task" in url.lower() or _PRIVATE_PARAMETER.search(url):
+        if any(part in url.lower() for part in ("/work/task", "/work/dowork")) or _PRIVATE_PARAMETER.search(url):
             return "[学习通链接已省略]"
         return url
 

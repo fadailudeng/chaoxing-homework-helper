@@ -10,6 +10,7 @@ import config
 import drafts
 import login
 import scanner
+import tasks
 import web_ai
 from test_student import Isolated
 
@@ -27,6 +28,55 @@ class TestDrafts(TestCase):
         for private in ("enc=sample","模拟教师","课程序号","保留我写的内容","answerId=", "answerEditor"):
             self.assertNotIn(private,text)
         self.assertIn("    # 【在此补充代码】",text)
+
+    def test_copy_guide_is_last_and_compatible_with_active_sheet(self):
+        presented = drafts.with_copy_guides(self.data,self.saved)
+        guide = presented["tasks"][0]["copy_guide"]
+        self.assertTrue(guide.endswith(f"【作业码 {self.sheet.code}】"))
+        self.assertTrue(self.sheet.prompt().endswith(guide))
+        self.assertNotIn("copy_guide",self.saved["tasks"][0])
+        self.data["courses"][0]["homeworks"][0]["state"]="done"
+        old = drafts.with_copy_guides(self.data,self.saved)["tasks"][0]["copy_guide"]
+        self.assertIn("请逐题回答",old)
+        self.assertNotIn("【作业码",old)
+
+    def test_allow_only_the_two_official_work_paths(self):
+        entry=self.sheet.target["url"]
+        answer=entry.replace("/work/task?","/work/dowork?")
+        self.assertTrue(tasks.is_homework_url(entry))
+        self.assertTrue(tasks.is_homework_url(answer))
+        self.assertEqual(drafts._page_ids(answer,self.sheet)["workId"], "15")
+        self.assertNotIn("/dowork",tasks.strip_work_links(answer.partition("?")[0]))
+        for bad in [answer.replace("https:","http:"),answer.replace(".com/",".com.example.net/"),
+                    answer.replace("mooc1.","user@mooc1."),answer.replace("dowork","dowork/add"),
+                    answer.replace("dowork","submit"),answer.replace("dowork","dowork;param")]:
+            self.assertFalse(tasks.is_homework_url(bad))
+            with self.assertRaises(drafts.DraftError):
+                drafts._page_ids(bad,self.sheet)
+
+    def test_recheck_final_address_after_navigation(self):
+        entry=self.sheet.target["url"]
+        self.sheet.target.update(answer_id="33", url=entry+"&cpi=test")
+        destination=self.sheet.target["url"].replace("/work/task?", "/work/dowork?").replace("answerId=0","answerId=33")
+        self.assertEqual(drafts._page_ids(destination,self.sheet)["cpi"],"test")
+        for bad in [destination.replace(x, x+"7") for x in ("courseId=9","classId=12","cpi=test","workId=15","answerId=33")]+[
+                destination + "&workId=30", destination.replace("workId=15","workId=")]:
+            with self.assertRaises(drafts.DraftError):
+                drafts._page_ids(bad,self.sheet)
+        page=MagicMock()
+        page.url=entry.replace("answerId=0","answerId=33")
+        def redirected(*args):
+            page.url=destination.replace("workId=15", "workId=16")
+        page.wait_for_timeout.side_effect=redirected
+        with self.assertRaises(drafts.DraftError):
+            drafts.apply_to_page(page,self.sheet,{1:"A"})
+        page.evaluate.assert_not_called()
+
+    def test_uses_browser_sandbox_in_visible_and_silent_modes(self):
+        for headless in (True,False):
+            options=browser._launch_kwargs(headless,config.BROWSER_PROFILE_DIR,manual=True)
+            self.assertIs(options["chromium_sandbox"], True)
+            self.assertNotIn("--no-sandbox",options["args"])
 
     def test_one_line_rendered_response(self):
         reply=f"【作业码 {self.sheet.code}】 【Q1】 A 【Q2】 AC 【结束】"

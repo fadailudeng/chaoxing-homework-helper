@@ -98,7 +98,7 @@ function workURL(raw) {
   try {
     const u = new URL(raw);
     if (u.origin==='https://mooc1.chaoxing.com' && !u.username && !u.password &&
-        u.pathname==='/mooc-ans/mooc2/work/task') return raw;
+        ['/mooc-ans/mooc2/work/task','/mooc-ans/mooc2/work/dowork'].includes(u.pathname)) return raw;
   } catch {}
   return '';
 }

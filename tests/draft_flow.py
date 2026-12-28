@@ -37,6 +37,7 @@ def test_flow(tmp):
     errors, launches, work_state, asked = [], [], {}, []
     closed = threading.Event()
     ready = threading.Event()
+    refreshed = threading.Event()
 
     chat = """<!doctype html><meta charset=utf-8><title>测试聊天窗口</title>
     <textarea id="chat" placeholder="输入消息"></textarea>
@@ -100,7 +101,7 @@ def test_flow(tmp):
                 edge.close()
 
     with patch.object(browser, "open_context", side_effect=local_context), \
-            patch.object(jobs, "start_scan", return_value=True) as refresh, \
+            patch.object(jobs, "start_scan", side_effect=lambda **kw: refreshed.set() or True) as refresh, \
             patch.object(os, "startfile") as external, sync_playwright() as pw:
         edge = pw.chromium.launch(channel="msedge",headless=True)
         page = edge.new_page(viewport=dict(width=1080,height=820))
@@ -111,6 +112,16 @@ def test_flow(tmp):
         page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
         try:
             page.goto(base+"/tasks")
+            page.click('[data-copy="all"]')
+            whole=page.evaluate("window.copied")
+            assert whole.startswith("# 数据结构 · 栈和队列") and whole.endswith(drafts.answer_guide(sheet.code))
+            assert whole.index("【Q10】") < whole.index("请逐题回答")
+            assert whole.count("【作业码 ")==1 and "enc=sample" not in whole
+            assert not launches and not external.called
+            page.locator(".question [data-copy]").first.click()
+            single=page.evaluate("window.copied")
+            assert "作业码" not in single and "请逐题回答" not in single
+            print("PASS 复制整份在题目末尾追加提示词与正确作业码，单题仍只复制原题。")
             page.click("[data-draft]")
             page.locator('#draftAsk:enabled').wait_for()
             page.screenshot(path=out/"_draft.png")
@@ -155,10 +166,7 @@ def test_flow(tmp):
             assert jobs.snapshot()["busy"] and not refresh.called
             page.screenshot(path=out/"_filled.png")
             closed.set()
-            for _ in range(80):
-                if refresh.called:
-                    break
-                page.wait_for_timeout(100)
+            assert refreshed.wait(30), "作业窗口关闭后未刷新"
             refresh.assert_called_once_with(only_course_ids=["9"],reason="after_work")
             assert not errors,errors
             print("PASS 乱序题目、已有作答、改题、附件和取消勾选。实际填入 6 题，保存和提交均为 0 次，关窗后才刷新。")

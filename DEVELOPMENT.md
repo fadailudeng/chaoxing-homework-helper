@@ -32,6 +32,7 @@ $python = ".\.venv\Scripts\python.exe"
 & $python tests\student_session.py
 & $python tests\login_flow.py
 & $python tests\draft_flow.py
+& $python tests\redirect_flow.py
 & $python tests\draft_editors.py
 & $python tests\preview_dashboard.py
 ```

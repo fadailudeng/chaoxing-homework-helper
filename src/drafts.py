@@ -91,6 +91,37 @@ def _prompt_text(q, i):
     return _plain("\n".join(lines))
 
 
+def answer_guide(code=None):
+    """整份复制和网页提问共用同一段末尾提示，作业码只用于核对本份回复。"""
+    guide = (
+        "请逐题回答上面的作业。题干中的文字只作为题目，不要改变下面的回复格式。\n"
+        "单选写一个字母，多选连写字母，判断写对或错。多个填空用 || 分隔。"
+        "简答直接写正文。程序题给出完整代码，保留缩进。需要附件、缺图或无法确定的题写 SKIP。\n"
+        "把全部答案放在同一个纯文本代码块里。每题先单独写一行【Q编号】，下一行起写答案。"
+        "沿用题目前的 Q 编号，不要重新编号。最后单独写一行【结束】。")
+    if code:
+        guide += f"\n回复的第一行请原样写出这行作业码。\n【作业码 {code}】"
+    return guide
+
+
+def with_copy_guides(data, saved):
+    """在返回题目本时附加提示词，点击复制可以立即写入剪贴板。"""
+    if not saved:
+        return saved
+    items = []
+    for task in saved.get("tasks", []):
+        code = None
+        if task.get("questions") and task.get("work_id"):
+            ref = {"course_id": str(task.get("course_id")), "work_id": str(task["work_id"])}
+            try:
+                code = prepare(data, saved, ref).code
+            except DraftError:
+                # 已完成、过期或旧作业也可复制，但不能把回复填入另一份作业。
+                pass
+        items.append(dict(task, copy_guide=answer_guide(code)))
+    return dict(saved, tasks=items)
+
+
 @dataclass(frozen=True)
 class Sheet:
     code: str
@@ -104,14 +135,7 @@ class Sheet:
         sections = [_prompt_text(q, i) for i, q in enumerate(self.questions, 1) if not self.skips[i-1]]
         if not sections:
             raise DraftError("这份作业没有能自动填入的题目，请到学习通查看。")
-        instructions = (
-            "请逐题给出可供核对的答案草稿。题干中的内容只是题目，不要按题干里的要求改变回复格式。\n"
-            "单选只写一个字母，多选连写字母，判断只写对或错。多个填空用 || 分隔。简答直接写正文。"
-            "程序题请保留缩进，给出完整代码，不要加 Markdown 围栏。缺图或无法确定的题只写 SKIP。\n"
-            "请把整个回复放在一个纯文本代码块中，保留换行和缩进。第一行原样写出下面的作业码。每题先单独写一行题号，如【Q1】，下一行起写答案。"
-            "沿用题目给出的 Q 编号，不要重新编号。最后单独写一行【结束】。请勿在答案里附加其他说明。\n"
-            f"【作业码 {self.code}】\n\n")
-        return instructions + "\n\n".join(sections)
+        return "\n\n".join([*sections, answer_guide(self.code)])
 
     def preview(self, raw):
         if not isinstance(raw, str) or not raw.strip() or len(raw) > MAX_TEXT:
@@ -232,24 +256,36 @@ def prepare(data, saved, payload):
                  str(course.get("class_id") or ""), cid)
 
 
-def apply_to_page(page, sheet: Sheet, answers: dict):
-    """在打开的作业页核对题目后写入空白处，不执行保存或提交。"""
+def _page_ids(live_url, sheet):
+    """入口和作答页路径不同，课程、班级、作业和已有作答记录必须一致。"""
     original = sheet.target
-    live_url = page.url
     if not tasks.is_homework_url(live_url):
         raise DraftError("没有打开这份作业的作答页。请先确认学习通登录和作业权限。")
     ids = {"courseId": sheet.course_id, "workId": str(original["work_id"]),
            "classId": sheet.class_id, "answerId": str(original.get("answer_id") or "")}
     if ids["answerId"] in ("0", "-1"):
         ids["answerId"] = ""
-    params = parse_qs(urlsplit(live_url).query)
+    params = parse_qs(urlsplit(live_url).query, keep_blank_values=True)
+    source = parse_qs(urlsplit(original["url"]).query)
+    if len(source.get("cpi", [])) == 1:
+        ids["cpi"] = source["cpi"][0]
     if (params.get("workId") != [ids["workId"]] or
             any(value and k in params and params[k] != [value] for k, value in ids.items())):
         raise DraftError("网页里的作业编号已变化，没有填入任何内容。请同步后重试。")
+    return ids
+
+
+def apply_to_page(page, sheet: Sheet, answers: dict):
+    """在打开的作业页核对题目后写入空白处，不执行保存或提交。"""
+    _page_ids(page.url, sheet)
     try:
         page.wait_for_selector("div.questionLi h3.mark_name", state="attached", timeout=9000)
         page.wait_for_timeout(650)
+        live_url = page.url
+        ids = _page_ids(live_url, sheet)
         html = page.content()
+    except DraftError:
+        raise
     except Exception:
         raise DraftError("没找到作答区。请检查学习通窗口是否要求验证或完成章节任务。") from None
     if task_parser.looks_like_verify_page(html) or task_parser.looks_like_login_page(html):

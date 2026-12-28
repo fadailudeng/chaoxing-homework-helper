@@ -13,7 +13,7 @@ function clean(text) {
   const link=/https?:\/\/(?:[\w-]+\.)*chaoxing\.com(?::\d+)?\/[^\s<>"'，。；、）)\]]*/gi;
   const privateParam=/(?:[?&]|&amp;)(?:enc|workEnc|cpi|token|access_token|workId|answerId)=/i;
   return String(text??'').replace(link,url=>
-    url.toLowerCase().includes('/work/task') || privateParam.test(url) ? '[学习通链接已省略]' : url);
+    ['/work/task','/work/dowork'].some(part=>url.toLowerCase().includes(part)) || privateParam.test(url) ? '[学习通链接已省略]' : url);
 }
 
 function codeBlock(text) {
@@ -22,10 +22,10 @@ function codeBlock(text) {
   return [fence,text,fence].join('\n');
 }
 
-function mdQuestion(q, skipSection=false) {
+function mdQuestion(q, copyIndex=0) {
   const lines=[];
-  if(q.section && !skipSection) lines.push('## '+q.section,'');
-  lines.push('### 第 '+(q.number??'?')+' 题（'+(q.typename||'题目')+(q.score?'，'+q.score+' 分':'')+'）','');
+  if(q.section && !copyIndex) lines.push('## '+q.section,'');
+  lines.push('### '+(copyIndex?'【Q'+copyIndex+'】 ':'')+'第 '+(q.number??(copyIndex||'?'))+' 题（'+(q.typename||'题目')+(q.score?'，'+q.score+' 分':'')+'）','');
   if(q.title) lines.push('**'+q.title+'**','');
   const sections=Object.entries(q.sections || {}).filter(([,v])=>v);
   sections.forEach(([name,body])=>{
@@ -41,16 +41,17 @@ function mdQuestion(q, skipSection=false) {
 function mdFor(t) {
   const lines=['# '+t.course_name+' · '+t.title,''];
   let section='';
-  for(const q of t.questions || []) {
+  for(const [i,q] of (t.questions || []).entries()) {
     if(q.section && q.section!==section){section=q.section;lines.push('## '+section,'');}
-    lines.push(mdQuestion(q,true),'');
+    lines.push(mdQuestion(q,i+1),'');
   }
+  if(t.copy_guide) lines.push('---','',t.copy_guide);
   return clean(lines.join('\n').trim());
 }
 async function copyText(btn, text) {
   try {
     await navigator.clipboard.writeText(text);
-    toast('题目已复制');
+    toast(btn.dataset.copy==='all'?'已复制整份作业，提示词在末尾。':'题目已复制');
   } catch {
     $('content').value=text;
     $('manualCopy').showModal();
@@ -101,7 +102,7 @@ function card(t,i) {
   const meta=[t.course_name,count+' 道题',stats.score?stats.score+' 分':'',stats.need_upload?'需交附件':'',
     '读取于 '+dateLabel(parseTime(t.fetched_at))];
   if (active) meta.push(dueText(available,deadline(available)).main);
-  const copy=count?`<button data-copy="all" title="复制这份作业的 Markdown">${icon('copy')}复制整份</button>`:'';
+  const copy=count?`<button data-copy="all" title="复制这份作业的 Markdown，末尾附带提示词">${icon('copy')}复制整份</button>`:'';
   const draft=t.ok && count && active && url && available.state==='todo' && t.work_id ?
     '<button class="draft-entry" data-draft>AI 草稿</button>':'';
   const read=!focus && url && active?`<button class="link" data-read title="重新读取这份作业">更新</button>`:'';

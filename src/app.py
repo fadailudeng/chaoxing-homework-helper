@@ -44,7 +44,7 @@ def main() -> int:
             if not hwparser.parse_homework_list('<li data="/"><p class="overHidden2">离线检查</p></li>'):
                 raise RuntimeError("作业解析失败")
             with sync_playwright() as pw:
-                edge = pw.chromium.launch(channel=config.BROWSER_CHANNEL, headless=True)
+                edge = pw.chromium.launch(channel=config.BROWSER_CHANNEL, headless=True, chromium_sandbox=True)
                 try:
                     with TemporaryDirectory(prefix="_xxt_check_") as tmp:
                         board = report.render({"courses": []}, Path(tmp) / "离线看板.html")

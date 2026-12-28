@@ -23,6 +23,7 @@ def _launch_kwargs(headless: bool, profile_dir: Path, *, manual: bool) -> dict[s
     kwargs: dict[str, Any] = {
         "user_data_dir": str(profile_dir),
         "headless": headless,
+        "chromium_sandbox": True,
         "viewport": {"width": 1380, "height": 900},
         "locale": "zh-CN",
         "timezone_id": "Asia/Shanghai",

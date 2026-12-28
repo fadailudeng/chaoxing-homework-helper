@@ -167,6 +167,8 @@ def verify(temp):
             page.locator(".question [data-copy]").first.click()
             single=page.evaluate("window.testCopy")
             assert len(single)<len(text)
+            assert "【作业码 " in text and "【作业码 " not in single
+            assert text.index("代码模板") < text.index("请逐题回答") < text.index("【作业码 ")
             page.locator("[data-ai=deepseek]").click()
             page.wait_for_timeout(350)
             assert external.call_count==1 and page.evaluate("window.testCopy")==single

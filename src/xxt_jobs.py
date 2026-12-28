@@ -153,7 +153,8 @@ def task_index():
     with _lock:
         data = _state["data"]
         return dict(candidates=tasks.count_candidates(data), scanned_at=(data or {}).get("scanned_at"),
-                    saved=_task_state["result"], speed=get_speed(), speeds=speed_options(),
+                    saved=drafts.with_copy_guides(data, _task_state["result"]),
+                    speed=get_speed(), speeds=speed_options(),
                     revision=str(_task_revision))
 
 

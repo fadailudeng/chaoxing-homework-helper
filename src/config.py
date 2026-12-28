@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 FROZEN = getattr(sys, "frozen", False)
 DEBUG_HTML = os.environ.get("XXT_DEBUG_HTML") == "1"
 RESOURCES = Path(sys._MEIPASS) if FROZEN else Path(__file__).resolve().parent.parent

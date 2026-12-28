@@ -51,6 +51,7 @@ def verify(exe, folder):
         edge=pw.chromium.launch(channel="msedge",headless=True)
         page=edge.new_page(viewport={"width":1020,"height":740})
         page.set_default_timeout(10000)
+        page.add_init_script("Object.defineProperty(navigator, 'clipboard', {value: {writeText:async v=>window.copied=v}})")
         errors=[]
         page.on("pageerror",lambda exc:errors.append(str(exc)))
         page.on("console",lambda msg:errors.append(msg.text) if msg.type=="error" else None)
@@ -88,9 +89,14 @@ def verify(exe, folder):
                     elif mode=="draft":
                         import re
                         page.click("#btnTasks")
+                        page.click('[data-copy="all"]')
+                        text=page.evaluate("window.copied")
+                        assert text.index("【Q10】") < text.index("请逐题回答")
                         page.click("[data-draft]")
                         page.locator("#draftCopy:enabled").wait_for()
                         code=re.search(r"【作业码 ([A-F0-9]{8})】",page.input_value("#draftPrompt"))[1]
+                        assert text.endswith(f"【作业码 {code}】")
+                        assert page.input_value("#draftPrompt").endswith(f"【作业码 {code}】")
                         page.fill("#draftReply",response(code))
                         page.locator("#draftApply:enabled").wait_for()
                         assert page.locator(".draft-item input:checked").count()==9
