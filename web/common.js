@@ -129,6 +129,10 @@ async function refresh() {
     const previous = appState, changed = Object.hasOwn(data,'data');
     appState = {...previous, ...data};
     $('network').hidden = true;
+    if ($('recheckLogin')) {
+      const status=appState.operation==='tasks'?appState.task_info:appState;
+      $('recheckLogin').hidden=!(status.running && status.phase==='waiting_login');
+    }
     onState(appState, changed, previous);
   } catch (err) {
     console.error(err);
@@ -215,3 +219,12 @@ function subject(name, index) {
     index%2?'book':'file';
   return `<span class="subject c${index%6}">${icon(kind)}</span>`;
 }
+
+if ($('recheckLogin')) $('recheckLogin').onclick=async function () {
+  this.disabled=true;
+  try {
+    const {checking}=await api('login/recheck',{});
+    toast(checking?'正在重新读取课程，无需退出登录。':'登录状态正在更新。');
+  } catch(err) {toast(err.message);}
+  finally {schedule();setTimeout(()=>{this.disabled=false;},2000);}
+};

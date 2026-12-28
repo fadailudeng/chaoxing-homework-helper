@@ -53,6 +53,7 @@ def open_context(
     profile_dir: Path | str | None = None,
     *,
     manual: bool = False,
+    restore: bool = True,
 ) -> Iterator[BrowserContext]:
     """默认使用学习通专用目录。预览和测试可指定独立目录。"""
     config.ensure_dirs()
@@ -78,7 +79,7 @@ def open_context(
         if ctx is None:
             raise RuntimeError(_explain(last_exc or RuntimeError("未知错误")))
 
-        if profile.resolve() == config.BROWSER_PROFILE_DIR.resolve():
+        if restore and profile.resolve() == config.BROWSER_PROFILE_DIR.resolve():
             restore_login_state(ctx)
         try:
             yield ctx
@@ -110,19 +111,33 @@ def save_login_state(ctx: BrowserContext) -> bool:
 
 
 def restore_login_state(ctx: BrowserContext) -> int:
-    """恢复最近一次保存的全部 Cookie。浏览器异常退出后可能只保留其中一部分。"""
+    """只补回浏览器退出后丢失的会话项，已有登录优先。"""
     if not config.STATE_JSON.exists():
         return 0
     try:
         state = json.loads(config.STATE_JSON.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
         return 0
-    cookies = state.get("cookies") or []
-    if not cookies:
-        return 0
     try:
-        ctx.add_cookies(cookies)
-        return len(cookies)
+        current = ctx.cookies()
+        def key(cookie):
+            return (cookie["name"], cookie["domain"].lower(), cookie.get("path", "/"),
+                    cookie.get("partitionKey"))
+
+        now = time.time()
+        available = {key(c): c for c in current}
+        saved = [c for c in state.get("cookies", []) if c.get("expires", -1) <= 0
+                 or c["expires"] > now]
+        # 切换账号后不能把上一个账号的会话混进来。
+        for c in saved:
+            matching = available.get(key(c))
+            if (matching and c["name"].lower() in {"uid", "_uid", "fid", "uf", "vc3"}
+                    and matching["value"] != c["value"]):
+                return 0
+        missing = [c for c in saved if key(c) not in available]
+        if missing:
+            ctx.add_cookies(missing)
+        return len(missing)
     except Exception:  # noqa: BLE001
         return 0
 

@@ -34,26 +34,24 @@ class VerificationRequired(RuntimeError):
     """课程或作业页要求手动验证。"""
 
 
-_HEADERS: dict[str, str] = {}
-
-
 def init_headers(ctx) -> dict[str, str]:
     """当前浏览器会话共用一组请求头。"""
-    global _HEADERS
-    if _HEADERS:
-        return _HEADERS
+    headers = getattr(ctx, "_xxt_headers", None)
+    if isinstance(headers, dict):
+        return headers
     ua = ""
     try:
         ua = browser.first_page(ctx).evaluate("navigator.userAgent") or ""
     except Exception:  # noqa: BLE001
         pass
-    _HEADERS = {
+    headers = {
         "Referer": "https://mooc1.chaoxing.com/",
         "Accept-Language": "zh-CN,zh;q=0.9",
     }
     if ua:
-        _HEADERS["User-Agent"] = ua
-    return _HEADERS
+        headers["User-Agent"] = ua
+    ctx._xxt_headers = headers
+    return headers
 
 
 def _dump(name: str, text: str) -> None:
@@ -92,10 +90,17 @@ def _cache_courses(courses: list[dict[str, Any]]) -> None:
         pass
 
 
+def course_list_url():
+    return f"{config.COURSE_LIST_API}?view=json&rss=1"
+
+
 def fetch_course_list(ctx) -> list[dict[str, Any]]:
     """读取当前账号已加入的课程。"""
-    url = f"{config.COURSE_LIST_API}?view=json&rss=1"
-    resp = ctx.request.get(url, timeout=config.REQUEST_TIMEOUT_MS, headers=init_headers(ctx))
+    resp = ctx.request.get(course_list_url(), timeout=config.REQUEST_TIMEOUT_MS, headers=init_headers(ctx))
+    return parse_course_response(resp)
+
+
+def parse_course_response(resp) -> list[dict[str, Any]]:
     body = resp.text()
     if hwparser.looks_like_verify_page(body):
         raise VerificationRequired("请在学习通完成图片验证")
@@ -108,7 +113,7 @@ def fetch_course_list(ctx) -> list[dict[str, Any]]:
         _dump("course_list_raw", body)
         raise LoginRequired("课程列表未能加载，请重新登录。") from exc
 
-    if not isinstance(data, dict) or data.get("result") != 1:
+    if not isinstance(data, dict) or data.get("result") not in (1, "1"):
         _dump("course_list_raw", body)
         raise LoginRequired("请先登录学习通")
     if not isinstance(data.get("channelList"), list):

@@ -73,6 +73,7 @@ def _protected() -> list[tuple[Path, str]]:
     """列出账号、作业和程序文件的保护范围。"""
     return [
         (config.BROWSER_PROFILE_DIR, "学习通登录信息"),
+        (config.DATA_DIR / "ai_profiles", "聊天网站登录信息"),
         (config.STATE_JSON, "最近一次登录记录"),
         (config.RESULT_JSON, "作业列表"),
         (config.TASKS_JSON, "题目索引"),

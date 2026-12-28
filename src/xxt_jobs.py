@@ -11,6 +11,8 @@ from pathlib import Path
 
 import browser
 import config
+import drafts
+import login
 import parser as hwparser
 import report
 import scanner
@@ -262,49 +264,40 @@ def _launch(operation, state, worker, *args, settings=None):
     return True
 
 
-def _wait_login(ctx, timeout_sec=900):
-    page = browser.first_page(ctx)
-    page.goto(config.HOME_URL, timeout=config.REQUEST_TIMEOUT_MS, wait_until="domcontentloaded")
-    page.bring_to_front()
-    deadline = time.monotonic() + timeout_sec
-    while time.monotonic() < deadline:
-        if _cancel.is_set() and _operation == "scan":
-            raise scanner.LoginRequired("已取消登录，可随时重新同步。")
-        if page.is_closed():
-            raise scanner.LoginRequired("登录窗口已关闭，点同步即可重试。")
-        try:
-            page.wait_for_timeout(2000)
-            return scanner.fetch_course_list(ctx)
-        except scanner.LoginRequired:
-            continue
-    raise scanner.LoginRequired("登录等待超时，请重新同步。")
-
-
 @contextmanager
 def session(state=None, *, interactive=True):
-    """优先复用本机登录，确实需要登录时再显示学习通窗口。"""
+    """先检查当前浏览器会话，只有确认需要用户操作时才打开登录窗口。"""
     if state is None:
         state = _state
     with browser.single_instance():
-        if config.STATE_JSON.exists() or not interactive:
+        existing = config.STATE_JSON.is_file() or (config.BROWSER_PROFILE_DIR / "Default").is_dir()
+        if existing or not interactive:
             with browser.open_context(headless=True, manual=True) as ctx:
                 try:
                     courses = scanner.fetch_course_list(ctx)
                 except scanner.LoginRequired:
-                    if not interactive:
-                        raise scanner.LoginRequired("登录已过期，请点「同步作业」重新登录。")
-                else:
+                    courses = login.resume(ctx)
+                if courses is not None:
+                    browser.save_login_state(ctx)
                     yield ctx, courses
                     browser.save_login_state(ctx)
                     return
+                if not interactive:
+                    raise scanner.LoginRequired("请点「同步作业」检查登录状态。")
 
-        _update(state, phase="waiting_login", message="请在学习通窗口登录，登录后会自动继续。")
-        with browser.open_context(headless=False, manual=True) as ctx:
+        def progress(message):
+            _update(state, phase="waiting_login", message=message)
+
+        progress("正在检查学习通窗口的登录状态…")
+        with browser.open_context(headless=False, manual=True, restore=not existing) as ctx:
             try:
                 courses = scanner.fetch_course_list(ctx)
             except scanner.LoginRequired:
-                courses = _wait_login(ctx)
-            browser.save_login_state(ctx)
+                courses = login.wait(ctx, progress, lambda: _cancel.is_set() and _operation == "scan")
+            if not browser.save_login_state(ctx):
+                # 无法写快照时继续使用刚确认的会话。
+                yield ctx, courses
+                return
         with browser.open_context(headless=True, manual=True) as ctx:
             yield ctx, courses
             browser.save_login_state(ctx)
@@ -513,7 +506,7 @@ def _course_for(url):
     return None, False
 
 
-def _open_homework_window(url: str, started: Future):
+def _open_homework_window(url: str, started: Future, fill=None):
     cid, needs_refresh = _course_for(url)
     opened = False
     try:
@@ -527,7 +520,16 @@ def _open_homework_window(url: str, started: Future):
             page.on("domcontentloaded", remember_login)
             page.goto(url, wait_until="commit", timeout=config.REQUEST_TIMEOUT_MS)
             opened = True
-            started.set_result(None)
+            if fill is None:
+                started.set_result(None)
+            else:
+                try:
+                    page.wait_for_load_state("domcontentloaded", timeout=config.REQUEST_TIMEOUT_MS)
+                    started.set_result(drafts.apply_to_page(page, *fill))
+                except drafts.DraftError as exc:
+                    started.set_result(str(exc))
+                except Exception:
+                    started.set_result("未能确认填入结果。请检查打开的作业窗口，助手不会提交。")
             ctx.wait_for_event("close", timeout=0)
     except Exception as exc:
         if not started.done():
@@ -547,9 +549,13 @@ def open_homework(url):
     if not reserve("homework"):
         return busy_error()
     _homework_open.set()
+    return _launch_homework(url, None)
+
+
+def _launch_homework(url, fill):
     started = Future()
     try:
-        threading.Thread(target=_open_homework_window, args=(url, started), daemon=True).start()
+        threading.Thread(target=_open_homework_window, args=(url, started, fill), daemon=True).start()
     except Exception:
         _homework_open.clear()
         release()
@@ -558,3 +564,24 @@ def open_homework(url):
         return started.result(timeout=55)
     except TimeoutError:
         return "正在打开，请查看学习通窗口。"
+
+
+def draft_sheet(payload, *, preparing=False):
+    with _lock:
+        sheet = drafts.prepare(_state.get("data"), _task_state.get("result"), payload)
+        if not preparing and payload.get("sheet") != sheet.code:
+            raise drafts.DraftError("题目记录已有变化，请重新打开这份作业的草稿。")
+        return sheet
+
+
+def fill_draft(payload):
+    with _lock:
+        sheet = draft_sheet(payload)
+        answers = sheet.validate(payload.get("answers"))
+        if not reserve("homework"):
+            raise drafts.DraftError(busy_error())
+        _homework_open.set()
+    result = _launch_homework(sheet.target["url"], (sheet, answers))
+    if not isinstance(result, dict):
+        raise drafts.DraftError(result or "未能核对填入结果，请查看学习通窗口。")
+    return result

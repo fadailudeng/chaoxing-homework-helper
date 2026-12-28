@@ -35,7 +35,7 @@ def main() -> int:
     ok = True
     checked = 0
     try:
-        for js in sorted(WEB.glob("*.js")):
+        for js in sorted([*WEB.glob("*.js"), *(ROOT / "src").glob("*.js")]):
             r = subprocess.run([node, "--check", str(js)], capture_output=True, text=True)
             ok = ok and r.returncode == 0
             checked += 1

@@ -7,6 +7,7 @@
 <link rel="icon" href="/icon.ico">
 <link rel="stylesheet" href="/app.css">
 <script defer src="/common.js"></script>
+<script defer src="/drafts.js"></script>
 <script defer src="/questions.js"></script>
 </head>
 <body>
@@ -38,7 +39,7 @@
   <div class="notice" id="notice" role="status" hidden></div>
   <div class="notice" id="verify" role="status" hidden></div>
   <section id="prog" class="progress panel" hidden>
-    <div class="line"><span class="spinner"></span><strong id="pmsg" role="status"></strong><span class="muted push" id="count"></span></div>
+    <div class="line"><span class="spinner"></span><strong id="pmsg" role="status"></strong><button id="recheckLogin" hidden>我已登录，重新检测</button><span class="muted push" id="count"></span></div>
     <progress id="pbar" max="100"></progress>
     <details><summary>查看读取详情</summary><div class="mono" id="plog"></div></details>
   </section>
@@ -53,10 +54,49 @@
   </div>
   <div id="list" aria-label="题目列表"></div>
   <footer id="foot" class="board-foot" hidden>
-    <span>复制题目时会省略作业链接。打开外部网页后，需自行粘贴。作答和提交请在学习通完成。</span>
+    <span>复制题目时会省略作业链接。「AI 草稿」可帮你填入空白处。作答和提交请在学习通完成。</span>
     <a href="/" class="link">返回作业看板</a>
   </footer>
 </main>
+<dialog id="draftDialog" aria-labelledby="draftTitle">
+  <div class="dialog-head">
+    <div><h2 id="draftTitle">AI 草稿</h2><small id="draftName"></small></div>
+    <button class="icon-btn" data-dismiss aria-label="关闭草稿"><i data-icon="x"></i></button>
+  </div>
+  <div class="dialog-body">
+    <section class="draft-step">
+      <div class="draft-row"><h3><span>1</span>问 AI</h3><small id="draftCount"></small>
+        <button class="link push" id="draftShow" aria-expanded="false">预览提问内容</button>
+      </div>
+      <textarea id="draftPrompt" aria-label="将发送的题目和提示词" readonly hidden></textarea>
+      <div class="draft-row draft-sites">
+        <select id="draftSite" aria-label="选择 AI 网站">
+          <option value="deepseek">DeepSeek</option><option value="qianwen">千问</option><option value="glm">智谱清言</option>
+        </select>
+        <button class="soft" id="draftAsk">发给 DeepSeek</button>
+        <button id="draftOpen">复制并打开网页</button>
+        <button id="draftCopy" class="link">只复制</button>
+      </div>
+      <p class="muted" id="draftTip">自动提问会发送本份题目和提示词，首次可能需登录。想用常用浏览器，可选「复制并打开网页」。</p>
+      <div class="draft-row" id="draftChat" hidden>
+        <span role="status" id="draftChatText"></span><button id="draftStop" class="link">停止并关窗</button>
+      </div>
+    </section>
+    <section class="draft-step">
+      <div class="draft-row"><h3><span>2</span>核对回复</h3><button class="link push" id="draftClear" hidden>清空</button></div>
+      <textarea id="draftReply" aria-label="粘贴 AI 完整回复" spellcheck="false" autocomplete="off"
+        placeholder="自动提问后，回复会出现在这里。也可以粘贴从【作业码】到【结束】的完整回复。"></textarea>
+      <p id="draftError" role="alert" class="error" hidden></p>
+      <div id="draftSummary" role="status" hidden></div>
+      <div id="draftRows"></div>
+    </section>
+    <div id="draftReport" class="notice" role="status" hidden></div>
+  </div>
+  <div class="dialog-foot">
+    <div class="draft-help"><b>仅填空白处，不提交</b><small>学习通可能自动暂存。请在作业窗口核对后自行提交。</small></div>
+    <button id="draftApply" class="primary" disabled>填入学习通</button>
+  </div>
+</dialog>
 <dialog id="manualCopy" aria-labelledby="copyTitle">
   <form method="dialog" class="dialog-head"><h2 id="copyTitle">按 Ctrl + C 复制所选题目</h2><button class="icon-btn" aria-label="关闭"><i data-icon="x"></i></button></form>
   <div class="dialog-body"><textarea readonly id="content" class="mono"></textarea></div>

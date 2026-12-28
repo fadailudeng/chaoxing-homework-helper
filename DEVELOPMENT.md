@@ -17,6 +17,9 @@ $python = ".\.venv\Scripts\python.exe"
 - `src/scanner.py` 和 `src/parser.py` 读取作业列表。`src/tasks.py` 和 `src/task_parser.py` 负责题目和 Markdown 导出。
 - `web/board.js` 同时用于桌面看板和离线页面。`web/desktop.js` 处理同步、选课和设置。`web/questions.js` 负责题目本。
 
+- `src/login.py` 检查现有会话和个人中心返回的课程。登录成功需要课程响应确认。
+- `src/drafts.py` 生成提问文本，校验作业码、题型和题目内容。`src/fill_page.js` 只负责作答控件。`src/web_ai.py` 和 `web/drafts.js` 处理聊天窗口和草稿预览。
+
 只想调试显示效果，可直接双击 [示例看板](web/界面预览（假数据）.html)。页面只使用内置的示例课程。
 
 ## 测试
@@ -27,10 +30,13 @@ $python = ".\.venv\Scripts\python.exe"
 & $python tests\check_js.py
 & $python tests\student_flow.py
 & $python tests\student_session.py
+& $python tests\login_flow.py
+& $python tests\draft_flow.py
+& $python tests\draft_editors.py
 & $python tests\preview_dashboard.py
 ```
 
-脚本语法检查需要 Node.js。界面测试使用本机 Edge 和模拟数据。没有本地网页样本时，部分解析测试会跳过。截图由 `tests\preview_ui.py` 生成，使用前先确认画面中没有个人信息。
+脚本语法检查需要 Node.js。界面测试使用本机 Edge 和模拟数据。草稿测试只使用模拟聊天站点和作业页面，检查提交和保存的点击次数。没有本地网页样本时，部分解析测试会跳过。截图由 `tests\preview_ui.py` 生成，使用前先确认画面中没有个人信息。
 
 ## 打包
 

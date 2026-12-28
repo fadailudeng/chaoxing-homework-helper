@@ -317,7 +317,8 @@ class TestLocalAPI(Isolated):
 
     def test_origin_required(self):
         for origin in (False,"https://example.org","null","http://127.0.0.1:1"):
-            for route in ("scan","homework/open","tasks/fetch","shutdown","clean-cache","open-url"):
+            for route in ("scan","homework/open","tasks/fetch","shutdown","clean-cache","open-url",
+                          "draft/prepare","draft/ask","draft/status","draft/preview","draft/fill","login/recheck"):
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     self.post(route,{},origin)
                 self.assertEqual(error.exception.code,403)

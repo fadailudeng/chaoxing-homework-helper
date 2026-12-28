@@ -297,3 +297,55 @@ input.switch:checked:before{transform:translateX(16px)}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
 }
+
+.q-actions .draft-entry{color:var(--strong);border-color:#c9d5ff}
+.q-head .toggle{min-width:0}
+#draftDialog{width:min(740px,calc(100% - 24px));max-height:92dvh}
+#draftDialog .dialog-head,#draftDialog .dialog-foot{flex-shrink:0}
+#draftDialog .dialog-head>div{min-width:0;flex:1}
+#draftDialog h2{font-size:19px}
+#draftName{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-top:3px}
+#draftDialog .dialog-body{padding-block:18px}
+#draftDialog h3{display:flex;align-items:center;gap:9px;font-size:15px}
+.draft-step+.draft-step{border-top:1px solid var(--line);margin-top:17px;padding-top:16px}
+.draft-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.draft-step h3>span{border-radius:7px;background:var(--pale);color:var(--strong);display:grid;place-items:center;width:24px;height:24px;font-size:13px}
+.draft-sites{margin-top:10px}
+.draft-sites select{min-width:134px}
+#draftDialog textarea{width:100%;display:block;resize:vertical;min-height:40px;border-radius:9px;line-height:1.65;padding:10px 12px;color:var(--ink);font-size:13.5px;background:#fff;border:1px solid #d7deef;white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit}
+#draftDialog textarea:focus{border-color:#94a7ea;box-shadow:0 0 0 3px #6f82e015;outline:none}
+#draftDialog textarea:disabled{background:#f5f7fa;color:var(--muted)}
+#draftDialog #draftPrompt{margin-top:10px;background:var(--bg);height:175px}
+#draftReply{margin-top:12px;height:118px}
+#draftDialog:has(.draft-item) #draftReply{height:68px}
+#draftDialog .mono{font-family:Consolas,monospace}
+#draftTip,#draftChat,#draftSummary{font-size:13px}
+#draftChat,#draftSummary{margin-top:13px;padding:9px 13px;border-radius:8px;background:var(--pale);color:#3855bb}
+#draftChatText{flex:1;min-width:145px}
+#draftSummary{background:#ecf9f4;color:var(--green)}
+.draft-item{margin-top:15px}
+.draft-item label{display:flex;gap:10px;align-items:baseline;cursor:pointer;font-size:13px}
+.draft-item label b{white-space:nowrap}
+.draft-item label span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted)}
+.draft-item label input{align-self:center}
+.draft-item textarea,.draft-item small{margin-top:6px}
+.draft-item small{display:block;color:#93601d;margin-left:29px}
+#draftReport{white-space:pre-wrap;display:block;overflow-wrap:anywhere}
+.draft-help{font-size:13px;flex:1;min-width:220px}
+.draft-help small{display:block;margin-top:4px}
+#draftApply{min-height:42px}
+#draftDialog .dialog-foot{background:#fafbff}
+@media(max-width:660px){
+  .q-actions{gap:6px}
+  .q-actions button,.q-actions .btn{padding:5px 8px}
+  .draft-sites{gap:8px}
+  .draft-sites select{min-width:80px;max-width:45%}
+  .draft-sites select,.draft-sites button{font-size:12px;padding:7px 8px}
+  #draftDialog .dialog-foot{gap:8px}
+  .draft-help{flex-basis:100%}
+  #draftApply{width:100%}
+  #draftDialog .dialog-head,#draftDialog .dialog-foot,#draftDialog .dialog-body{padding:12px 14px}
+  .draft-row{gap:5px}
+  #draftDialog .link{font-size:12px}
+}
+.draft-item small.draft-options{color:var(--muted);overflow-wrap:anywhere;margin-left:0}

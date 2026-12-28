@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from config import VERSION
 
 WEB = ("ui.html", "题目.html", "app.css", "common.js", "board.js",
-       "desktop.js", "questions.js", "界面预览（假数据）.html")
+       "desktop.js", "questions.js", "drafts.js", "界面预览（假数据）.html")
 ASSETS = ("app_icon.png", "app.ico")
 NAME = "学习通作业助手"
 
@@ -72,7 +72,7 @@ def main():
                "--paths", str(ROOT / "src"), "--hidden-import", "lxml.etree",
                "--hidden-import", "lxml._elementpath", "--exclude-module", "tkinter",
                "--exclude-module", "numpy", "--exclude-module", "PIL"]
-        for folder, files in (("web", WEB), ("assets", ASSETS)):
+        for folder, files in (("web", WEB), ("assets", ASSETS), ("src", ("fill_page.js",))):
             for filename in files:
                 cmd.extend(("--add-data", f"{ROOT / folder / filename}{os.pathsep}{folder}"))
         cmd.extend(("--add-data", f"{notices(work)}{os.pathsep}.", str(ROOT / "src" / "app.py")))

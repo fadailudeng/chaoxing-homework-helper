@@ -102,6 +102,8 @@ function card(t,i) {
     '读取于 '+dateLabel(parseTime(t.fetched_at))];
   if (active) meta.push(dueText(available,deadline(available)).main);
   const copy=count?`<button data-copy="all" title="复制这份作业的 Markdown">${icon('copy')}复制整份</button>`:'';
+  const draft=t.ok && count && active && url && available.state==='todo' && t.work_id ?
+    '<button class="draft-entry" data-draft>AI 草稿</button>':'';
   const read=!focus && url && active?`<button class="link" data-read title="重新读取这份作业">更新</button>`:'';
   const work=url?`<a href="${esc(url)}" rel="noopener noreferrer" target="_blank" class="btn soft" ${active?'data-work':''}>${active?(available.state==='peer'?'去互评':'去完成'):'查看原文'}${icon('arrow')}</a>`:'';
   const warn=t.requirement || (t.error?(t.ok?'这次没能更新，显示的是上次保存的题目。':'题目没读全，请到学习通查看。'):'');
@@ -111,7 +113,7 @@ function card(t,i) {
         ${subject(t.course_name,i)}
         <span class="title-box"><span class="title">${esc(t.title)}</span><small>${meta.filter(Boolean).map(esc).join(' · ')}</small></span>
         ${icon('down')}</button>
-      <div class="q-actions">${read}${copy}${work}</div>
+      <div class="q-actions">${read}${copy}${draft}${work}</div>
     </div>
     ${warn?'<div class="notice warn">'+esc(warn)+'</div>':''}
     <div class="qbody" id="body${i}" ${open && !t.requirement?'':'hidden'}>${open?bodyHTML(t):''}</div>
@@ -246,6 +248,8 @@ $('list').onclick=ev=>{
     if(open && !body.childElementCount)body.innerHTML=bodyHTML(t);
     if(open)expanded.add(key(t));else expanded.delete(key(t));
     body.hidden=!open;btn.setAttribute('aria-expanded',String(open));
+  } else if(btn.hasAttribute('data-draft')) {
+    openDraft(t);
   } else if(btn.hasAttribute('data-copy')) {
     const what=btn.dataset.copy;
     copyText(btn,what==='all'?mdFor(t):mdQuestion(t.questions[+what]));

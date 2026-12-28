@@ -57,9 +57,14 @@ def verify(exe, folder):
         page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(base+"/")
                    else route.abort())
         try:
-            for mode in ["first","cache"]:
+            for mode in ["first","cache","draft"]:
                 if mode=="cache":
                     (app/"data"/"homework.json").write_text(json.dumps(preview_data()),encoding="utf8")
+                if mode=="draft":
+                    from draft_sample import fixture, response
+                    data, saved, _=fixture()
+                    (app/"data"/"homework.json").write_text(json.dumps(data),encoding="utf8")
+                    (app/"data"/"tasks.json").write_text(json.dumps(saved),encoding="utf8")
                 proc=subprocess.Popen([str(exe)],**args)
                 loaded=False
                 try:
@@ -80,6 +85,17 @@ def verify(exe, folder):
                         page.locator("#begin").wait_for()
                         assert not (app/"data"/"login_state.json").exists()
                         print("PASS 首次打开无个人数据，保留一个登录入口")
+                    elif mode=="draft":
+                        import re
+                        page.click("#btnTasks")
+                        page.click("[data-draft]")
+                        page.locator("#draftCopy:enabled").wait_for()
+                        code=re.search(r"【作业码 ([A-F0-9]{8})】",page.input_value("#draftPrompt"))[1]
+                        page.fill("#draftReply",response(code))
+                        page.locator("#draftApply:enabled").wait_for()
+                        assert page.locator(".draft-item input:checked").count()==9
+                        assert not json.loads(http(base+"/api/state"))["busy"]
+                        print("PASS EXE 草稿预览、回复匹配与手动填入前的等待状态")
                     else:
                         page.locator(".item").first.wait_for()
                         assert page.locator(".item").count()==5

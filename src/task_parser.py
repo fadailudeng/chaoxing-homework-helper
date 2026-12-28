@@ -152,7 +152,7 @@ def answer_kind(typename: str, div: Tag) -> str:
     for kind, keys in _KIND_RULES:
         if any(k in name for k in keys):
             if div.select_one("input[type=radio]"):
-                return "单选" if kind in ("判断", "单选") else kind
+                return kind
             if div.select_one("input[type=checkbox]"):
                 return "多选"
             return kind
@@ -272,7 +272,7 @@ def parse_question(div: Tag, section: str = "") -> dict[str, Any]:
                 blocks.append({"lang": lang, "text": text})
 
     tpl_el = div.select_one("textarea.code-editor")
-    code_template = _text(tpl_el).strip() if tpl_el is not None else ""
+    code_template = tpl_el.get_text().strip("\r\n") if tpl_el is not None else ""
 
     lang_input = div.select_one("input.languageSelect")
     warnings: list[str] = []
@@ -298,6 +298,7 @@ def parse_question(div: Tag, section: str = "") -> dict[str, Any]:
         "code_template": code_template,
         "options": options,
         "answer_kind": answer_kind(typename, div),
+        "blank_count": len(div.select('textarea[id^="answerEditor"], input[type=text]')) if "填空" in typename else 0,
         "need_upload": need_upload(div),
         "language": str(lang_input.get("value")) if lang_input is not None else "",
         "warnings": warnings,

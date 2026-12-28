@@ -15,7 +15,10 @@ from urllib.parse import parse_qs
 
 import cleanup
 import config
+import drafts
+import login
 import tasks
+import web_ai
 import xxt_jobs as flow
 from xxt_jobs import _set, _homework_open, get_courses, task_index, task_snapshot, unblock_snapshot
 
@@ -24,6 +27,7 @@ _FILES = {
     "/": ("ui.html", "text/html"), "/index.html": ("ui.html", "text/html"),
     "/tasks": ("题目.html", "text/html"), "/tasks.html": ("题目.html", "text/html"),
     "/app.css": ("app.css", "text/css"), "/common.js": ("common.js", "text/javascript"),
+    "/drafts.js": ("drafts.js", "text/javascript"),
     "/desktop.js": ("desktop.js", "text/javascript"),
     "/board.js": ("board.js", "text/javascript"), "/questions.js": ("questions.js", "text/javascript"),
 }
@@ -69,11 +73,7 @@ _NOT_FOUND_PAGE = """<!DOCTYPE html>
 
 
 # 客户端只能传站点编号，网址由服务端指定。
-AI_SITES = {
-    "deepseek": {"label": "DeepSeek", "url": "https://chat.deepseek.com/"},
-    "qianwen": {"label": "千问", "url": "https://www.qianwen.com/"},
-    "glm": {"label": "智谱清言", "url": "https://chatglm.cn/"},
-}
+AI_SITES = web_ai.SITES
 
 
 def code_fingerprint() -> str:
@@ -260,7 +260,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": "请在助手窗口内操作。"}, 403)
         try:
             length = int(self.headers.get("Content-Length", 0))
-            if length < 0 or length > 131072:
+            limit = 2_000_000 if self.path in ("/api/draft/preview", "/api/draft/fill") else 131072
+            if length < 0 or length > limit:
                 raise ValueError()
             payload = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(payload, dict):
@@ -269,6 +270,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": "请求内容无效。"}, 400)
         try:
             result = self._action(self.path.partition("?")[0], payload)
+        except drafts.DraftError as exc:
+            return self._json({"ok": False, "error": str(exc)})
         except OSError:
             return self._json({"ok": False, "error": "操作失败，请确认本地文件能正常打开和保存。"})
         if result is None:
@@ -291,6 +294,19 @@ class Handler(BaseHTTPRequestHandler):
                 return {"ok": False, "error": "设置无效。"}
             flow.remember(auto_sync=payload["auto_sync"])
             return {"ok": True}
+        if route == "/api/draft/prepare":
+            sheet = flow.draft_sheet(payload, preparing=True)
+            return {"ok": True, "sheet": sheet.code, "prompt": sheet.prompt(),
+                    "total": len(sheet.questions), "skipped": sum(bool(r) for r in sheet.skips)}
+        if route == "/api/draft/preview":
+            sheet = flow.draft_sheet(payload)
+            return {"ok": True, "items": sheet.preview(payload.get("text"))}
+        if route == "/api/draft/ask":
+            return web_ai.start(payload, flow.draft_sheet(payload))
+        if route in ("/api/draft/status", "/api/draft/stop"):
+            return web_ai.status(payload, stop=route.endswith("/stop"))
+        if route == "/api/draft/fill":
+            return flow.fill_draft(payload)
         if route == "/api/homework/open":
             error = flow.open_homework(payload.get("url"))
             return {"ok": not error, "error": error}
@@ -302,6 +318,8 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": True}
         if route == "/api/courses/refresh":
             return get_courses(force=True)
+        if route == "/api/login/recheck":
+            return {"ok": True, "checking": login.recheck()}
         if route == "/api/scan":
             return _scan(payload)
         if route == "/api/scan/cancel":

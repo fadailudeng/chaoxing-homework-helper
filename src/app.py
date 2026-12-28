@@ -40,6 +40,7 @@ def main() -> int:
             for name, _ in server._FILES.values():
                 if not (config.WEB_DIR / name).is_file():
                     raise RuntimeError(f"缺少界面资源 {name}")
+            filler = (config.RESOURCES / "src" / "fill_page.js").read_text("utf-8")
             if not hwparser.parse_homework_list('<li data="/"><p class="overHidden2">离线检查</p></li>'):
                 raise RuntimeError("作业解析失败")
             with sync_playwright() as pw:
@@ -49,6 +50,8 @@ def main() -> int:
                         board = report.render({"courses": []}, Path(tmp) / "离线看板.html")
                         page = edge.new_page(offline=True)
                         page.goto(board.as_uri())
+                        if page.evaluate(filler, {"url": page.url, "entries": [], "ids": {}}) != []:
+                            raise RuntimeError("草稿功能检查失败")
                         page.get_by_text("没有待办作业", exact=True).wait_for(timeout=8000)
                 finally:
                     edge.close()
